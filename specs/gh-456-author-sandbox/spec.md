@@ -84,7 +84,7 @@ machine can override them:
 - the hosts `github.com`, `api.github.com`, the one GitHub serves CI logs from (plan, step 1) and `hosts`, with
   `sandbox.network.strictAllowlist` on, so that no question about a host waits in a window nobody watches;
 - one exclusion: the container script of the `independent-review` plugin (T16, A9), by the exact path of the installed
-  version, from `claude plugin list --json`. If the plugin is missing, off or older than the version with A9's changes,
+  version, from `claude plugin list --json`. If the plugin is missing, off, listed twice or older than the version with A9's changes,
   no author starts. A pattern with a wildcard in the path would also match a script that the session wrote itself. An allow rule
   for the same path keeps it from waiting at a prompt. Otherwise the permission mode stays as it is.
 
@@ -194,7 +194,7 @@ No sign-in has to be moved or signed out, and there is no deploy key to make.
   filled in, THEN `whoami` fails and names it.
 - **AC4.** WHEN the user settings or the start folder's have an entry that A5 names, the sandbox file has an unknown key
   or is writable by others, a key can't be read by the launcher, the identity isn't configured, or `independent-review`
-  is missing or too old, THEN the launcher starts no author and says why.
+  is missing, off or too old, THEN the launcher starts no author and says why.
 - **AC5.** WHEN an author carries an item from the claim to the merge, THEN `gh`, git, the build, the tests (B5 apart),
   a review with its container run, and reading CI logs all work with the settings of A4 and the sandbox file.
 - **AC6.** WHEN an author ends, THEN its commits in the workspace are landed and its worktree is gone after the
