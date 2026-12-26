@@ -5,7 +5,7 @@
 | # | Step | Who | Done when |
 |---|---|---|---|
 | 0 | mnemcik/claude-marketplace#132 is fixed (its own item) | its author | merged, and a new author session runs the scripts of the version it loaded |
-| 1 | **Try the rest first,** by hand, with made-up secrets: a container run through the excluded script, the `Read` rules, a subagent, making and removing a review's checkout, the plugin's other scripts that authors use, reading CI logs (which host), a full build and test run | author session | each works or has a setting for it. If anything besides the container script needs an exclusion, or `gh` or git needs one at all: stop, back to the owner |
+| 1 | **Try the rest first,** by hand, with made-up secrets: a container run through the excluded script (also with a quoted `'… && …'` as its test command), the `Read` rules, a subagent, making and removing a review's checkout, the plugin's other scripts that authors use, reading CI logs (which host), a full build and test run | author session | each works or has a setting for it. If anything besides the container script needs an exclusion, or `gh` or git needs one at all: stop, back to the owner |
 | 2 | claude-marketplace, two pull requests: first the container script and its skill (A9), then the setting, the launcher, `whoami`, the hook, the rules (B) and the README. Then AC1, AC6 and AC9 by hand on the result | same session | merged; nothing changes, because the setting is empty |
 | 3 | Post the owner's checklist (spec, C) with the prepared texts. What concerns his private workspace goes to him through the orchestrator, not on the issue | same session | the checklist is on #456 |
 | 4 | The checklist | owner | an author starts, and its `whoami` passes |
