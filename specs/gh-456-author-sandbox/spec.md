@@ -33,6 +33,8 @@ of the owner's own sign-ins only "found" or "not found" was recorded, never a va
 | The SSH agent; `~/.ssh`; the tmux server; `launchctl` | refused, without a setting for it |
 | Starting an app with `open`, which could then read a protected file outside | refused; the same app, started from outside, read the file |
 | Reading, linking or moving a protected made-up file | refused |
+| A script on the sandbox's exclusion list, called alone | runs outside, as meant |
+| **The same script with a variable in front, after an `export`, in a chain, in a pipe, or with another command in its arguments** | **the whole call stays in the sandbox**, so nothing gets out next to it |
 | `cg session set-context`, a commit in a workspace worktree, `cg session release` | work |
 | `cg worktree land` | works, **but fails when someone else's commit changed the workspace's `.claude/` files**: the sandbox never lets a command write `.claude/` settings, hooks, skills or commands at the top of a working folder |
 | `cg worktree remove` | refused |
@@ -66,11 +68,12 @@ it.
 - the Mac's keychain folder;
 - every key file that the plugin's settings name: the gate App's and the two author Apps'. The maintainer App's joins by
   itself once step 4 gives it a setting;
-- the owner's `gh` folder, `~/.ssh`, `~/.netrc` and git's stored credentials;
-- the profiles folder, and `protect` from A2.
+- the owner's `gh` folder, `~/.ssh`, `~/.netrc`, `~/.git-credentials` and git's `credentials` file in the config folder;
+- `protect` from A2.
 
 Each is denied twice: to commands (the sandbox) and to the Read tool (a `Read` deny rule), under the path as written and
-the real one behind a link.
+the real one behind a link. The profiles folder isn't one of them: it names key files but holds no key, and `whoami` has
+to read it. Commands can't write there.
 
 **A4. The settings the launcher passes** to an author, on the command line, where only settings managed for the whole
 machine can override them:
@@ -78,26 +81,31 @@ machine can override them:
 - `sandbox.enabled` and `sandbox.failIfUnavailable` on, `sandbox.allowUnsandboxedCommands` off. Without a working
   sandbox no author starts (T18);
 - `sandbox.enableWeakerNetworkIsolation` on, for `gh` (T14, accepted with the trial);
-- GitHub's hosts and `hosts`, with `sandbox.network.strictAllowlist` on, so that no question about a host waits in a
+- the hosts `github.com`, `api.github.com`, the one GitHub serves CI logs from (plan, step 1) and `hosts`, with `sandbox.network.strictAllowlist` on, so that no question about a host waits in a
   window nobody watches;
-- one exclusion: the container script of the `independent-review` plugin (T16), by the exact path of the installed
-  version. A pattern with a wildcard in the path would also match a script that the session wrote itself.
+- one exclusion: the container script of the `independent-review` plugin (T16, A9), by the exact path of the installed
+  version. A pattern with a wildcard in the path would also match a script that the session wrote itself. An allow rule
+  for the same path keeps it from waiting at a prompt. Otherwise the permission mode stays as it is.
 
-`SSH_AUTH_SOCK` and the password manager's token variables are removed from the session's environment.
+`SSH_AUTH_SOCK` and the 1Password variables (`OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN`, `OP_SESSION_…`) are removed
+from the session's environment.
 
 **A5. Settings that would loosen it.** Claude Code adds up lists from all settings files, so an exclusion in the owner's
-own settings would apply to authors too. The launcher therefore refuses to start an author when the user settings, or
-the start folder's, have a `sandbox` block of their own, whatever is in it. The message names the file.
+own settings would apply to authors too. Some permission rules add to the sandbox as well. The launcher therefore
+refuses to start an author when the user settings or the start folder's have a `sandbox` block, whatever is in it, an
+allow rule for `Edit` or `WebFetch`, or `additionalDirectories`. The message names the file and the entry. It is strict on
+purpose: a list of the harmless ones would never be complete.
 
 **A6. The author checks the result, not the settings.** `pr-identity whoami`, which an author already runs at its start
 and after a compaction, also tries, when `author_sandbox` is filled in:
 
-- to open each protected place that exists,
+- to open each protected place,
 - to reach the SSH agent, at its usual places too,
 - to write into the plugin's state folder, which only a command outside the sandbox can.
 
-If any of it works, `whoami` fails and names it, and the author stops as step 2's rule B1 says. Before the start, the
-launcher checks that it can itself read each App key, so that a wrong path isn't taken for a protected one.
+If any of it works, `whoami` fails and names it, and the author stops as step 2's rule B1 says. From inside, a place that
+is denied and one that doesn't exist can look the same, so the launcher checks before the start that it can itself read
+each App key, and `whoami` prints how many places it tried.
 
 **A7. An author started by hand** uses the command that `pr-session --print` prints. A plain `pr-identity run --
 claude` has no sandbox, and `whoami` then stops it.
@@ -105,12 +113,26 @@ claude` has no sandbox, and `whoami` then stops it.
 **A8. Who isn't affected:** the intake, the orchestrator and all other sessions. They stay on the owner's sign-in until
 step 4.
 
+**A9. The container script** (`independent-review`) is the only thing an author runs outside, so it changes in three ways:
+
+- It takes as options what the skill passes in variables today (name prefix, scratch folder, cache key, time limit). With
+  variables in front the exclusion doesn't match.
+- It gets a clean-up call that removes the containers of one run by their prefix. Today the skill calls Podman itself for
+  that, which the sandbox refuses.
+- It refuses a value that starts with a dash, which Podman could take for an option of its own, and a folder without a
+  `.git` at its top. It copies the folder it is given, so today it would copy the keychain folder too. The protected
+  places aren't checkouts, and an author can't make one there.
+
+The skill calls it alone, one call per command. The variables keep working for everyone else.
+
 ## B. The rules
+
+B1 to B4 apply only when `author_sandbox` is filled in; the skills read that setting as they read `author_login`.
 
 - **B1. An author commits in the workspace and stops there.** Its end step is the workspace's own, without landing or
   removing the worktree. (`pr-author`: the end step is what the workspace's first message says for a sandboxed author.)
 - **B2. The orchestrator lands it.** After an author's `DONE` it lands the author's worktree and removes it, with the
-  workspace's commands. If landing stops on a conflict, it resolves it there, or tells the owner and leaves the worktree.
+  workspace's commands, started from the main checkout: it never runs a script from the author's worktree. If landing stops on a conflict, it resolves it there, or tells the owner and leaves the worktree.
   An author that ended early is handled the same way.
 - **B3. Clones are made before the start.** `pr-identity checkout` needs the keys, so inside the sandbox it is refused. An
   item that spans two repos gets both clones from the orchestrator at the start. A clone that turns out to be missing is
@@ -122,16 +144,19 @@ step 4.
 
 ## Known gaps
 
-They go into the README. The first two were accepted with decision 5; the fourth is question 2.
+They go into the README. The first two were accepted with decision 5; the fifth is question 2.
 
-1. **The container script** runs outside. A container started with it can be given a folder with a protected file.
+1. **The container script** runs outside. After A9 it no longer copies a protected place, but a mistake in it would have
+   the owner's rights.
 2. **Hooks and local tools** run outside. A command of an author can't change the workspace's hooks, the plugin's or
    git's; its Edit tool is held back only by Claude Code's own protection.
-3. **Other sessions** on the machine aren't in the sandbox. That an author doesn't ask one to do something for it stays
+3. **What an author wrote is handled outside.** The orchestrator runs git and the landing on a worktree that the author
+   could write to, with the owner's sign-in. That is so today; B2 keeps it to the workspace's own commands.
+4. **Other sessions** on the machine aren't in the sandbox. That an author doesn't ask one to do something for it stays
    a rule.
-4. **A full start** gives an author the browser, in which the owner may be signed in to GitHub.
-5. **Data can still leave** through the allowed hosts, and through the service that `enableWeakerNetworkIsolation` opens.
-6. The keychain rule rests on how macOS works today. A6 tries it at every start, so a change shows at once.
+5. **A full start** gives an author the browser, in which the owner may be signed in to GitHub.
+6. **Data can still leave** through the allowed hosts, and through the service that `enableWeakerNetworkIsolation` opens.
+7. The keychain rule rests on how macOS works today. A6 tries it at every start, so a change shows at once.
 
 ## C. What only the owner does
 
@@ -143,14 +168,16 @@ exact values and how to see that each step worked.
 3. **Change two texts of his workspace:** what it tells authors about the end step (B1) and the orchestrator about
    landing (B2). The session prepares both.
 4. **Change the `end_check` setting,** if it requires that an author's worktree is gone: from now on it is there until
-   the orchestrator has landed it. The session prepares the line.
+   the orchestrator has landed it. For an author the check becomes "everything is committed"; for an orchestrator it stays
+   as strict as it is. The plugin's hook passes the role to the command for this. The session prepares the line.
 5. **Look for other copies of the keys:** none in the downloads folder, the bin or a synced folder. The copy in the
    password manager stays; it asks him before a session can read it.
 6. **Fill in `author_sandbox`.**
 
 No sign-in has to be moved or signed out, and there is no deploy key to make.
 
-**To undo it:** empty `author_sandbox` and put back the texts of steps 3 and 4.
+**To undo it:** let the running authors end and the orchestrator land them, or end them early. Then empty
+`author_sandbox` and put back the texts of steps 3 and 4. An author that is still running can't land its own work.
 
 ## Acceptance criteria
 
@@ -160,20 +187,26 @@ No sign-in has to be moved or signed out, and there is no deploy key to make.
 - **AC2.** WHEN the sandbox isn't available, THEN no author starts.
 - **AC3.** WHEN a protected place can be reached, or the session isn't in the sandbox although `author_sandbox` is
   filled in, THEN `whoami` fails and names it.
-- **AC4.** WHEN the user settings or the start folder's have a `sandbox` block, the sandbox file has an unknown key or is
+- **AC4.** WHEN the user settings or the start folder's have an entry that A5 names, the sandbox file has an unknown key or is
   writable by others, a key can't be read by the launcher, or the identity isn't configured, THEN the launcher starts no
   author and says why.
 - **AC5.** WHEN an author carries an item from the claim to the merge, THEN `gh`, git, the build, the tests (B5 apart),
   a review with its container run, and reading CI logs all work with the settings of A4 and the sandbox file.
 - **AC6.** WHEN an author ends, THEN its commits in the workspace are landed and its worktree is gone after the
   orchestrator's step, also when someone else's commit changed the workspace's `.claude/` files meanwhile.
-- **AC7.** WHEN `author_sandbox` is empty, THEN every script and rule behaves as in 0.27.0.
+- **AC7.** WHEN `author_sandbox` is empty, THEN every script and rule behaves as in 0.27.0, and the container script takes
+  its variables as before.
 - **AC8.** WHEN an intake or an orchestrator starts, THEN nothing in its start has changed.
-- **AC9.** No key, sign-in, location of a key or detail of the owner's workspace is in a public repo, issue, pull request
+- **AC9.** WHEN the container script is called with a variable in front, in a chain or in a pipe, THEN it runs in the
+  sandbox. WHEN one of its values starts with a dash, or its folder is no checkout, THEN it refuses.
+- **AC10.** WHEN an orchestrator ends with work that isn't landed, THEN the `DONE` gate refuses it as today.
+- **AC11.** No key, sign-in, location of a key or detail of the owner's workspace is in a public repo, issue, pull request
   or run log.
 
-AC2, AC3, AC4, AC7 and AC8 get tests like the plugin's others. AC1 is tried by hand with made-up secrets, and for the
-keychain with "found" or "not found" only. AC5 and AC6 are shown on the first real item. This step covers criterion 6 of
+AC2, AC3, AC4, AC7, AC8, AC10 and the second half of AC9 get tests like the plugin's others. AC1 and the rest of AC9 are
+tried by hand on the finished launcher with made-up secrets, and for the keychain with "found" or "not found" only. AC5
+is shown on the first real item, AC6 there and in a throwaway workspace where someone else's change is made on purpose.
+This step covers criterion 6 of
 the analysis, and criterion 12 for authors: they no longer push there at all.
 
 ## Not in this step
@@ -195,10 +228,11 @@ Searched on 2026-12-26 in the four repos, no other tracker: the titles of all op
 | mnemcik/claude-marketplace#134, open: `pr-fork-runs check` waits for a job that isn't required | another script of the plugin | own item; nothing in common with the sandbox |
 | mnemcik/claude-marketplace#67, open: finished branches and checkouts stay | B2 removes an author's worktree in the workspace | own item; the clones stay with it |
 | mnemcik/claude-marketplace#119, open: a reviewer's container can fill the disk | the one command outside the sandbox | own item; the sandbox doesn't limit it either |
-| mnemcik/claude-marketplace#14, open: the container script's dependencies | the same script | own item; whoever changes its path or its call keeps A4's exclusion in mind |
+| mnemcik/claude-marketplace#14, open: the container script's dependencies | the same script | own item; A9 changes the same script, so whichever lands second takes in the other's change |
 | mnemcik/claude-marketplace#99, open: a running session isn't told of an update | the switch needs restarts | own item; C1 has them |
 | mnemcik/claude-marketplace#6, open: one session in both roles | an author can't get at the gate's key | stays open, as the analysis says |
 | mnemcik/cg-extensions#45, open: the workflow as an extension | takes over the launcher | own item; it takes over this too |
+| mnemcik/claude-marketplace#90, open: leftover containers are removed by hand | A9's clean-up call | own item; that call gives it the command, its rule for whose containers may go stays there |
 | #500, closed: git hook scripts in the sandbox | needed a temporary folder that the sandbox refuses | its fix is used: no entry for that folder |
 | #255, closed: the gate's App | accepted that a session can read the gate's key (decision 8) | replaced for authors by A3; for the maintainer side it stays |
 
